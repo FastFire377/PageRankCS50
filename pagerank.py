@@ -132,13 +132,65 @@ def sample_pagerank(corpus, damping_factor, n):
 def iterate_pagerank(corpus, damping_factor):
     """
     Return PageRank values for each page by iteratively updating
-    PageRank values until convergence.
+    PageRank values until convergence within 0.001.
 
-    Return a dictionary where keys are page names, and values are
-    their estimated PageRank value (a value between 0 and 1). All
-    PageRank values should sum to 1.
+    corpus: dict mapping page -> set(of linked pages)
+    damping_factor: float
     """
-    raise NotImplementedError
+
+    # Number of pages
+    pages = list(corpus.keys())
+    N = len(pages)
+
+    # Initialize ranks to 1/N
+    ranks = {page: 1 / N for page in pages}
+
+    # Convergence threshold
+    threshold = 0.001
+
+    # Optional safety: max iterations to avoid infinite loops if something goes wrong
+    max_iterations = 10000
+
+    for iteration in range(max_iterations):
+        new_ranks = {}
+        # Compute new rank for each page
+        for p in pages:
+            # Base random-surfer contribution
+            new_rank = (1 - damping_factor) / N
+
+            # Sum contributions from all pages that link to p
+            total = 0.0
+            for q, q_links in corpus.items():
+                # If q has no links, treat it as linking to all pages
+                if not q_links:  # empty set
+                    total += ranks[q] / N
+                else:
+                    # If q links to p, add q's share
+                    if p in q_links:
+                        total += ranks[q] / len(q_links)
+
+            # Multiply the link-contribution by damping factor
+            new_rank += damping_factor * total
+            new_ranks[p] = new_rank
+
+        # Check convergence: maximum absolute change across pages
+        max_change = max(abs(new_ranks[p] - ranks[p]) for p in pages)
+
+        # Replace old ranks with new ones for next iteration
+        ranks = new_ranks
+
+        # Stop if converged
+        if max_change < threshold:
+            break
+
+    # Normalise ranks to ensure sum == 1 (defensive step against tiny float drift)
+    total_sum = sum(ranks.values())
+    if total_sum > 0:
+        ranks = {p: ranks[p] / total_sum for p in pages}
+
+    return ranks
+
+
 
 
 if __name__ == "__main__":
