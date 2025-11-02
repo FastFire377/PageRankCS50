@@ -6,6 +6,8 @@ from datetime import datetime
 
 DAMPING = 0.85
 SAMPLES = 10000
+# Valor/Peso de Relevância ganha por dia
+DECAY_RATE = 0.001
 
 
 def main():
@@ -208,7 +210,7 @@ def iterate_pagerank(corpus, damping_factor):
     return ranks
 
 
-def date_relevance(page_date, decay_rate=0.001):
+def date_relevance(page_date, decay_rate):
     """
     Compute date relevance score based on how recent the page is.
     Newer pages get higher date relevance.
@@ -227,7 +229,7 @@ def apply_date_relevance(ranks, corpus):
     fresh_ranks = {}
     for page, rank in ranks.items():
         date = corpus[page]["date"]
-        f = date_relevance(date)
+        f = date_relevance(date, DECAY_RATE)
         fresh_ranks[page] = rank * f
 
     # Normalize to sum to 1
