@@ -2,9 +2,12 @@ import os
 import random
 import re
 import sys
+from datetime import datetime
 
 DAMPING = 0.85
 SAMPLES = 10000
+# Valor/Peso de Relevância ganha por dia
+DECAY_RATE = 0.001
 
 
 def main():
@@ -12,14 +15,13 @@ def main():
         sys.exit("Usage: python pagerank.py corpus")
     corpus = crawl(sys.argv[1])
     
-    # print("Corpus: ", corpus)
+    print("Corpus: ", corpus)
     # print("Probability per page:", transition_model(corpus, page, DAMPING))
 
     
     ranks = sample_pagerank(corpus, DAMPING, SAMPLES)
     print(f"PageRank Results from Sampling (n = {SAMPLES})\nSamplePageRank: {ranks}")
 
-    """
     for page in sorted(ranks):
         print(f"  {page}: {ranks[page]:.4f}")
     ranks = iterate_pagerank(corpus, DAMPING)
@@ -27,7 +29,11 @@ def main():
 
     for page in sorted(ranks):
         print(f"  {page}: {ranks[page]:.4f}")
-    """
+
+    fresh_ranks = apply_date_relevance(ranks, corpus)
+    print(f"\nDate relevance took into consideration PageRank Results:")
+    for page in sorted(fresh_ranks):
+        print(f"  {page}: {fresh_ranks[page]:.4f}")
 
 
 def crawl(directory):
@@ -38,21 +44,33 @@ def crawl(directory):
     """
     pages = dict()
 
-    # Extract all links from HTML files
+    # Process all HTML files
     for filename in os.listdir(directory):
         if not filename.endswith(".html"):
             continue
-        with open(os.path.join(directory, filename)) as f:
-            contents = f.read()
-            links = re.findall(r"<a\s+(?:[^>]*?)href=\"([^\"]*)\"", contents)
-            pages[filename] = set(links) - {filename}
 
-    # Only include links to other pages in the corpus
-    for filename in pages:
-        pages[filename] = set(
-            link for link in pages[filename]
-            if link in pages
-        )
+        with open(os.path.join(directory, filename), encoding="utf-8") as f:
+            contents = f.read()
+            # Extract links
+            links = set(re.findall(r'<a\s+(?:[^>]*?)href="([^"]*)"', contents)) - {filename}
+            # Extract meta date if exists
+            date_match = re.search(r'<meta\s+name="date"\s+content="([\d-]+)"', contents)
+            page_date = None
+            if date_match:
+                try:
+                    page_date = datetime.fromisoformat(date_match.group(1))
+                except ValueError:
+                    pass
+
+            pages[filename] = {
+                "links": links,
+                "date": page_date
+            }
+
+    # Filter only valid links within corpus
+    all_pages = set(pages.keys())
+    for filename, info in pages.items():
+        info["links"] = set(link for link in info["links"] if link in all_pages)
 
     return pages
 
@@ -71,7 +89,7 @@ def transition_model(corpus, page, damping_factor):
 
     pages_keys = list(corpus.keys())
 
-    if len(corpus[page]) == 0:
+    if len(corpus[page]["links"]) == 0:
         # When the page has no links
         print("No link")
         prob = 1 / len(corpus)
@@ -79,7 +97,7 @@ def transition_model(corpus, page, damping_factor):
             prob_page[i] = prob
     else:
         number_pages = len(pages_keys)
-        links_on_page = corpus[page]
+        links_on_page = corpus[page]["links"]
         prob_every_page = ( 1 - damping_factor) / number_pages
 
         for page_name in pages_keys:
@@ -160,7 +178,8 @@ def iterate_pagerank(corpus, damping_factor):
 
             # Sum contributions from all pages that link to p
             total = 0.0
-            for q, q_links in corpus.items():
+            for q, q_data in corpus.items():
+                q_links = q_data["links"]
                 # If q has no links, treat it as linking to all pages
                 if not q_links:  # empty set
                     total += ranks[q] / N
@@ -191,6 +210,34 @@ def iterate_pagerank(corpus, damping_factor):
     return ranks
 
 
+def date_relevance(page_date, decay_rate):
+    """
+    Compute date relevance score based on how recent the page is.
+    Newer pages get higher date relevance.
+    decay_rate controls how fast date relevance decreases with time.
+    """
+    if not page_date:
+        return 1  # assume neutral date relevance if no date
+    days_old = (datetime.now() - page_date).days
+    return pow(2.71828, -decay_rate * days_old)
+
+
+def apply_date_relevance(ranks, corpus):
+    """
+    Returns a new PageRank dictionary adjusted by page date relevance.
+    """
+    fresh_ranks = {}
+    for page, rank in ranks.items():
+        date = corpus[page]["date"]
+        f = date_relevance(date, DECAY_RATE)
+        fresh_ranks[page] = rank * f
+
+    # Normalize to sum to 1
+    total = sum(fresh_ranks.values())
+    if total > 0:
+        for p in fresh_ranks:
+            fresh_ranks[p] /= total
+    return fresh_ranks
 
 
 if __name__ == "__main__":
